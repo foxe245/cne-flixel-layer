@@ -287,6 +287,12 @@ class FlxSoundData implements IFlxDestroyable
 	public var unused(default, null):Bool;
 
 	/**
+	 * The affected volume when using this sound data. Not affected by SoundFrontEnd.applySoundCurve
+	 * NOTE: Setting this while playing does not immediately sets the volume, it's sources need to be restarted.
+	 */
+	public var volume:Float = 1.0;
+
+	/**
 	 * The number of bits per sample in the sound data.
 	 */
 	public var bitsPerSample(get, never):Int;
@@ -331,6 +337,18 @@ class FlxSoundData implements IFlxDestroyable
 	#if native
 	var _samples:Int64;
 	#end
+
+	// CNE Deprecated Variables, soon to be removed?
+	@:allow(flixel.sound.FlxSound)
+	@:isVar var _sound(get, set):Sound;
+	function get__sound() {
+		if (_sound == null) @:privateAccess (@:bypassAccessor _sound = new Sound()).__buffer = buffer;
+		return _sound;
+	}
+	function set__sound(v:Sound):Sound {
+		buffer = v != null ? v.__buffer : null;
+		return _sound = v;
+	}
 
 	/**
 	 * `FlxSoundData` contructor
