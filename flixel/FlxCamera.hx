@@ -54,6 +54,11 @@ typedef FlxDrawItem = flixel.graphics.tile.FlxDrawQuadsItem;
 class FlxCamera extends FlxBasic
 {
 	/**
+	 * The default variable for `FlxCamera.legacyCanvasMatrix`.
+	 */
+	public static var defaultLegacyCanvasMatrix:Bool = false;
+
+	/**
 	 * Any `FlxCamera` with a zoom of 0 (the default value) will have this zoom value.
 	 */
 	public static var defaultZoom:Float = 1.0;
@@ -270,6 +275,12 @@ class FlxCamera extends FlxBasic
 	public var zoom(default, set):Float;
 
 	/**
+	 * A property to completely override the margin cut off, set to null to revert back.
+	 * @since CodenameCrew's Flixel
+	 */
+	public var viewOverrideRect:Null<FlxRect>;
+
+	/**
 	 * The margin cut off on the left and right by the camera zooming in (or out), in world space.
 	 * @since 5.2.0
 	 */
@@ -370,14 +381,24 @@ class FlxCamera extends FlxBasic
 	public var alpha(default, set):Float = 1;
 
 	/**
-	 * The angle of the camera display (in degrees).
+	 * The angle of the camera world rotation (in degrees).
+	 * 
+	 * In CodenameCrew's Flixel case, this has been changed to world rotation instead of the camera display,
+	 * to change the rotation of the camera display, use `FlxCamera.rotation`.
 	 */
 	public var angle(default, set):Float = 0;
 
 	/**
-	 * Whenever the sprite should be rotated.
+	 * The angle of the camera display (in degrees).
+	 * @since CodenameCrew's Flixel
 	 */
-	public var rotateSprite(default, set):Bool = false;
+	public var rotation(default, set):Float = 0;
+
+	/**
+	 * Should camera matrices be applied like the old version of flixel or base flixel versions.
+	 * @since CodenameCrew's Flixel
+	 */
+	public var legacyCanvasMatrix(default, set):Bool = defaultLegacyCanvasMatrix;
 
 	/**
 	 * The color tint of the camera display.
@@ -851,7 +872,7 @@ class FlxCamera extends FlxBasic
 			var isColored = (transform != null #if !html5 && transform.hasRGBMultipliers() #end);
 			var hasColorOffsets:Bool = (transform != null && transform.hasRGBAOffsets());
 
-			if (!rotateSprite && angle != 0)
+			if (legacyCanvasMatrix && angle != 0)
 			{
 				matrix.translate(-width / 2, -height / 2);
 				matrix.rotateWithTrig(_cosAngle, _sinAngle);
@@ -1263,6 +1284,7 @@ class FlxCamera extends FlxBasic
 			var w = width * initialZoom * FlxG.scaleMode.scale.x * FlxG.stage.window.scale;
 			var h = height * initialZoom * FlxG.scaleMode.scale.y * FlxG.stage.window.scale;
 
+			#if !nme
 			for (f in filters)
 			{
 				if (f is ShaderFilter)
@@ -1294,6 +1316,7 @@ class FlxCamera extends FlxBasic
 					}
 				}
 			}
+			#end
 		}
 		else
 		{
@@ -1550,15 +1573,20 @@ class FlxCamera extends FlxBasic
 
 		if (rect != null)
 		{
-			rect.x = rect.y = 0;
-
-			rect.width = width * initialZoom * FlxG.scaleMode.scale.x;
-			rect.height = height * initialZoom * FlxG.scaleMode.scale.y;
+			if (legacyCanvasMatrix)
+			{
+				rect.setTo(0, 0, width * initialZoom * FlxG.scaleMode.scale.x, height * initialZoom * FlxG.scaleMode.scale.y);
+				_scrollRect.x = -0.5 * rect.width;
+				_scrollRect.y = -0.5 * rect.height;
+			}
+			else
+			{
+				rect.setTo(0, 0, width * initialZoom, height * initialZoom);
+				_scrollRect.x = -0.5 * rect.width * (_scrollRect.scaleX = FlxG.scaleMode.scale.x);
+				_scrollRect.y = -0.5 * rect.height * (_scrollRect.scaleY = FlxG.scaleMode.scale.y);
+			}
 
 			_scrollRect.scrollRect = rect;
-
-			_scrollRect.x = -0.5 * rect.width;
-			_scrollRect.y = -0.5 * rect.height;
 		}
 	}
 
@@ -1574,13 +1602,12 @@ class FlxCamera extends FlxBasic
 		{
 			if (_flashBitmap != null)
 			{
-				_flashBitmap.x = 0;
-				_flashBitmap.y = 0;
+				_flashBitmap.x = _flashBitmap.y = 0;
 			}
 		}
-		else
+		else if (canvas != null)
 		{
-			if (canvas != null)
+			if (legacyCanvasMatrix)
 			{
 				canvas.x = -0.5 * width * (scaleX - initialZoom) * FlxG.scaleMode.scale.x;
 				canvas.y = -0.5 * height * (scaleY - initialZoom) * FlxG.scaleMode.scale.y;
@@ -1597,6 +1624,15 @@ class FlxCamera extends FlxBasic
 					debugLayer.scaleX = totalScaleX;
 					debugLayer.scaleY = totalScaleY;
 				}
+				#end
+			}
+			else
+			{
+				updateCanvasMatrix();
+
+				canvas.transform.matrix = _helperMatrix;
+				#if FLX_DEBUG
+				if (debugLayer != null) debugLayer.transform.matrix = _helperMatrix;
 				#end
 			}
 		}
@@ -1926,6 +1962,13 @@ class FlxCamera extends FlxBasic
 		_useBlitMatrix = (scaleX < initialZoom) || (scaleY < initialZoom);
 	}
 
+	inline function updateCanvasMatrix():Void
+	{
+		_helperMatrix.setTo(scaleX, 0, 0, scaleY, (-0.5 * width) * scaleX, (-0.5 * height) * scaleY);
+		_helperMatrix.rotateWithTrig(_cosAngle, _sinAngle);
+		_helperMatrix.translate(0.5 * width * initialZoom, 0.5 * height * initialZoom);
+	}
+
 	/**
 	 * Shortcut for setting both `width` and `height`.
 	 *
@@ -2023,7 +2066,6 @@ class FlxCamera extends FlxBasic
 
 		calcMarginX();
 		calcMarginY();
-
 		updateScrollRect();
 		updateInternalSpritePositions();
 
@@ -2159,22 +2201,30 @@ class FlxCamera extends FlxBasic
 		return Alpha;
 	}
 
-	function set_rotateSprite(rotate:Bool):Bool
-	{
-		rotateSprite = rotate;
-		set_angle(angle);
-		return rotateSprite;
-	}
-
 	function set_angle(Angle:Float):Float
 	{
 		angle = Angle;
-		flashSprite.rotation = rotateSprite ? Angle : 0;
 
-		var radians:Float = angle * FlxAngle.TO_RAD;
-		_sinAngle = Math.sin(radians);
-		_cosAngle = Math.cos(radians);
+		calcAngleTris();
+		calcMarginX();
+		calcMarginY();
+		updateInternalSpritePositions();
+
 		return Angle;
+	}
+
+	function set_rotation(Rotation:Float):Float
+	{
+		flashSprite.rotation = Rotation;
+		return rotation = Rotation;
+	}
+
+	function set_legacyCanvasMatrix(value:Bool):Bool
+	{
+		if (legacyCanvasMatrix = value) _scrollRect.scaleX = _scrollRect.scaleY = 1;
+		updateScrollRect();
+		updateInternalSpritePositions();
+		return value;
 	}
 
 	function set_color(Color:FlxColor):FlxColor
@@ -2252,12 +2302,19 @@ class FlxCamera extends FlxBasic
 
 	inline function calcMarginX():Void
 	{
-		viewMarginX = 0.5 * width * (scaleX - initialZoom) / scaleX;
+		viewMarginX = 0.5 * (width * scaleX - (Math.abs(_cosAngle * width) + Math.abs(_sinAngle * height)) * initialZoom) / scaleX;
 	}
 
 	inline function calcMarginY():Void
 	{
-		viewMarginY = 0.5 * height * (scaleY - initialZoom) / scaleY;
+		viewMarginY = 0.5 * (height * scaleY - (Math.abs(_cosAngle * height) + Math.abs(_sinAngle * width)) * initialZoom) / scaleY;
+	}
+
+	inline function calcAngleTris()
+	{
+		final radians = angle * FlxAngle.TO_RAD;
+		_sinAngle = Math.sin(radians);
+		_cosAngle = Math.cos(radians);
 	}
 	
 	static inline function get_defaultCameras():Array<FlxCamera>
@@ -2270,17 +2327,17 @@ class FlxCamera extends FlxBasic
 		return _defaultCameras = value;
 	}
 	
-	inline function get_viewMarginLeft():Float return viewMarginX;
+	inline function get_viewMarginLeft():Float return viewOverrideRect?.left ?? viewMarginX;
 
-	inline function get_viewMarginTop():Float return viewMarginY;
+	inline function get_viewMarginTop():Float return viewOverrideRect?.top ?? viewMarginY;
 
-	inline function get_viewMarginRight():Float return width - viewMarginX;
+	inline function get_viewMarginRight():Float return viewOverrideRect?.right ?? width - viewMarginX;
 
-	inline function get_viewMarginBottom():Float return height - viewMarginY;
+	inline function get_viewMarginBottom():Float return viewOverrideRect?.bottom ?? height - viewMarginY;
 
-	inline function get_viewWidth():Float return width - viewMarginX * 2;
+	inline function get_viewWidth():Float return viewOverrideRect?.width ?? width - viewMarginX * 2;
 
-	inline function get_viewHeight():Float return height - viewMarginY * 2;
+	inline function get_viewHeight():Float return viewOverrideRect?.height ?? height - viewMarginY * 2;
 
 	inline function get_viewX():Float return scroll.x + viewMarginX;
 
@@ -2296,6 +2353,8 @@ class FlxCamera extends FlxBasic
 
 	// deprecated vars
 
+	@:deprecated("use rotation")
+	var rotateSprite:Bool;
 	@:deprecated("use viewMarginLeft or viewMarginX")
 	var viewOffsetX(get, set):Float;
 	@:deprecated("use viewMarginTop or viewMarginY")
